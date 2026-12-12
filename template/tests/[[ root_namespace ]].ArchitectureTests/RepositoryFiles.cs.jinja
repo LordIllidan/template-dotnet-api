@@ -1,0 +1,40 @@
+namespace [[ root_namespace ]].ArchitectureTests;
+
+/// <summary>Locates repository files (tests run from bin/), so tests can check docs and test files.</summary>
+internal static class RepositoryFiles
+{
+    public static readonly string Root = FindRoot();
+
+    public static string PathOf(params string[] parts) => Path.Combine([Root, .. parts]);
+
+    public static IEnumerable<string> SourceFiles(string folder, string pattern = "*.cs") =>
+        Directory
+            .EnumerateFiles(PathOf(folder), pattern, SearchOption.AllDirectories)
+            .Where(file =>
+                !file.Contains(
+                    $"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
+                    StringComparison.Ordinal
+                )
+            )
+            .Where(file =>
+                !file.Contains(
+                    $"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}",
+                    StringComparison.Ordinal
+                )
+            );
+
+    private static string FindRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (dir.EnumerateFiles("*.slnx").Any())
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException(
+            "Repository root (*.slnx) not found above " + AppContext.BaseDirectory
+        );
+    }
+}

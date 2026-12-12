@@ -1,0 +1,45 @@
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].UnitTests.ExampleItems;
+
+public sealed class ExampleItemTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 1, 15, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Create_TrimsNameAndStartsAsNew()
+    {
+        var result = ExampleItem.Create("  Pierwszy  ", Now);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Name.Should().Be("Pierwszy");
+        result.Value.Status.Should().Be(ExampleItemStatus.New);
+        result.Value.CreatedAt.Should().Be(Now);
+        result.Value.DomainEvents.Should().Equal(new ExampleItemCreated(result.Value.Id, "Pierwszy", Now));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_RejectsEmptyName(string name) =>
+        ExampleItem.Create(name, Now).Error.Should().Be(ExampleItemErrors.NameRequired);
+
+    [Fact]
+    public void Create_RejectsTooLongName() =>
+        ExampleItem
+            .Create(new string('x', ExampleItem.NameMaxLength + 1), Now)
+            .Error.Should()
+            .Be(ExampleItemErrors.NameTooLong);
+
+    [Fact]
+    public void Complete_MarksDoneOnce()
+    {
+        var item = ExampleItem.Create("Pierwszy", Now).Value;
+
+        item.Complete(Now.AddHours(1)).IsSuccess.Should().BeTrue();
+        item.Status.Should().Be(ExampleItemStatus.Done);
+        item.CompletedAt.Should().Be(Now.AddHours(1));
+        item.Complete(Now.AddHours(2)).Error.Should().Be(ExampleItemErrors.AlreadyDone);
+        item.DomainEvents.OfType<ExampleItemCompleted>().Should().ContainSingle("a rejected change raises no event");
+    }
+}

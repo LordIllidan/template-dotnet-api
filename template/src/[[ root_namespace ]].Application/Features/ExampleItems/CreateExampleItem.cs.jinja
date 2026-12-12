@@ -1,0 +1,30 @@
+using [[ root_namespace ]].Application.Abstractions;
+using [[ root_namespace ]].Domain.Common;
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].Application.Features.ExampleItems;
+
+/// <summary>Use case: create a new item.</summary>
+public static class CreateExampleItem
+{
+    public sealed record Command(string Name);
+
+    public sealed class Handler(IExampleItemRepository items, IUnitOfWork unitOfWork, TimeProvider time)
+    {
+        public async Task<Result<ExampleItem>> HandleAsync(
+            Command command,
+            CancellationToken cancellationToken
+        )
+        {
+            var created = ExampleItem.Create(command.Name, time.GetUtcNow());
+            if (!created.IsSuccess)
+            {
+                return created;
+            }
+
+            items.Add(created.Value);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return created;
+        }
+    }
+}

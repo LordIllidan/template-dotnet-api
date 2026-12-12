@@ -1,0 +1,39 @@
+using Microsoft.Extensions.Time.Testing;
+using [[ root_namespace ]].Application.Features.ExampleItems;
+using [[ root_namespace ]].Domain.ExampleItems;
+using [[ root_namespace ]].UnitTests.Fakes;
+
+namespace [[ root_namespace ]].UnitTests.ExampleItems;
+
+public sealed class CreateExampleItemTests
+{
+    private readonly InMemoryExampleItemRepository _repository = new();
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
+
+    private CreateExampleItem.Handler Handler => new(_repository, _repository, _time);
+
+    [Fact]
+    public async Task Handle_SavesNewItem()
+    {
+        var result = await Handler.HandleAsync(
+            new CreateExampleItem.Command("Nowy"),
+            TestContext.Current.CancellationToken
+        );
+
+        result.IsSuccess.Should().BeTrue();
+        _repository.Saved.Should().ContainSingle().Which.Name.Should().Be("Nowy");
+        result.Value.CreatedAt.Should().Be(_time.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task Handle_InvalidName_SavesNothing()
+    {
+        var result = await Handler.HandleAsync(
+            new CreateExampleItem.Command(" "),
+            TestContext.Current.CancellationToken
+        );
+
+        result.Error.Should().Be(ExampleItemErrors.NameRequired);
+        _repository.SaveCount.Should().Be(0);
+    }
+}

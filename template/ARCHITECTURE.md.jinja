@@ -1,0 +1,62 @@
+# Architecture
+
+## Layers
+
+```text
+src/
+  [[ root_namespace ]].Domain/          entities, value objects, <Entity>Errors, Result<T>   (no dependencies)
+  [[ root_namespace ]].Application/     Features/<Feature>/<UseCase>.cs, ports (interfaces)  -> Domain
+  [[ root_namespace ]].Infrastructure/  EF Core DbContext, mappings, migrations, adapters       -> Application
+  [[ root_namespace ]].Api/             Program.cs, Hosting/ (cross-cutting), Features/<Feature>/ (endpoints,
+                              request/response contracts)                          -> Application, Infrastructure*
+tests/
+  [[ root_namespace ]].UnitTests/          Domain + use cases with in-memory fakes (no I/O)
+  [[ root_namespace ]].IntegrationTests/   real HTTP pipeline + PostgreSQL (Testcontainers)
+  [[ root_namespace ]].ArchitectureTests/  layer rules, conventions, API standards
+```
+
+`*` Api references Infrastructure only to call `AddInfrastructure()` in the composition root;
+endpoints (`Api/Features`) must not use it (architecture test).
+
+## Rules (enforced)
+
+| Rule | Enforced by |
+|---|---|
+| Dependency direction above; Domain/Application free of EF Core, ASP.NET, Npgsql, HTTP | project references + `LayerTests` |
+| Features (`Application/Features/X`, `Api/Features/X`) do not depend on each other | `LayerTests.Features_DoNotDependOnOtherFeatures` |
+| A use case = `static class <UseCase>` with `Command`/`Query` record and `sealed Handler.HandleAsync(input, CancellationToken)` | `ConventionTests` |
+| Entities: no public setters, no public constructors (static `Create` returning `Result<T>`), `DateTimeOffset` | `ConventionTests` |
+| Every port (interface in Application) has exactly one `internal sealed` adapter in Infrastructure | `ConventionTests` |
+| DI resolves every handler | `ConventionTests.CompositionRoot_ResolvesEveryHandler` |
+| Every use case has a unit test class, every endpoint group an integration test class | `TestCoverageConventionTests` |
+| HTTP API standards | `ApiStandardsTests` on `docs/api/openapi.json` (docs/references/api-standards.md) |
+| Banned APIs (clock, `Guid.NewGuid`, raw SQL, `Console`, `new HttpClient`...) | `BannedSymbols.txt` (BannedApiAnalyzers) |
+| Code quality, security, async, naming | .NET analyzers (`latest-all`), SonarAnalyzer, Roslynator; warnings are errors |
+
+## Request flow
+
+```text
+HTTP -> Api/Features/X/XEndpoints (bind + validate contract)
+     -> Application/Features/X/UseCase.Handler (orchestrates, calls ports)
+     -> Domain entity methods (rules, Result<T>)
+     -> Infrastructure adapter (EF Core) -> PostgreSQL
+<- Result<T> -> Response record (200/201/204) or Error -> problem details (400/404/409)
+```
+
+## Events (transactional outbox)
+
+Aggregates (`AggregateRoot`) record domain events (`sealed record <Entity><PastTense>`). `AppDbContext`
+moves them into `outbox_messages` in the SAME transaction as the state change; `OutboxDispatcher`
+(background) publishes pending rows through `IOutboxPublisher` (default: log only; replace with the
+system's broker adapter). Delivery is at-least-once: consumers deduplicate by message id. Event shapes
+are contracts: add fields, never rename/remove.
+
+## Why
+
+- Layers in separate projects: the compiler blocks wrong dependencies before any test runs, so an
+  agent cannot "just import" infrastructure into the domain.
+- Vertical slices inside Application keep a feature's code together: one folder to read and change.
+- No mediator library: handlers are plain classes resolved from DI (less magic, MediatR is commercial).
+- `Result<T>` for expected failures: the compiler forces callers to handle them; exceptions stay exceptional.
+- The OpenAPI document is generated from code on every build and committed: contract changes are
+  visible in review and checked by `ApiStandardsTests` without running the app.

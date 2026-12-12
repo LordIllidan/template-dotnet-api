@@ -1,0 +1,34 @@
+using [[ root_namespace ]].Application.Abstractions;
+using [[ root_namespace ]].Domain.Common;
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].Application.Features.ExampleItems;
+
+/// <summary>Use case: mark an item as done.</summary>
+public static class CompleteExampleItem
+{
+    public sealed record Command(Guid Id);
+
+    public sealed class Handler(IExampleItemRepository items, IUnitOfWork unitOfWork, TimeProvider time)
+    {
+        public async Task<Result<ExampleItem>> HandleAsync(
+            Command command,
+            CancellationToken cancellationToken
+        )
+        {
+            var item = await items.FindAsync(command.Id, cancellationToken);
+            if (item is null)
+            {
+                return Result.Failure<ExampleItem>(ExampleItemErrors.NotFound(command.Id));
+            }
+
+            var completed = item.Complete(time.GetUtcNow());
+            if (completed.IsSuccess)
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            return completed;
+        }
+    }
+}

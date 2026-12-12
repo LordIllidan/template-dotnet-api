@@ -1,0 +1,212 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace [[ root_namespace ]].ArchitectureTests;
+
+/// <summary>
+/// HTTP API standards, checked on the generated contract docs/api/openapi.json (rebuilt on every build).
+/// Rules and rationale: docs/references/api-standards.md. A failing rule names the operation and the fix.
+/// </summary>
+public sealed partial class ApiStandardsTests
+{
+    private static readonly string[] Methods = ["get", "put", "post", "delete", "patch"];
+    private static readonly string[] StandardProblems = ["401", "403", "500"];
+
+    private static readonly Lazy<JsonObject> Document = new(() =>
+        JsonNode.Parse(File.ReadAllText(RepositoryFiles.PathOf("docs", "api", "openapi.json")))!.AsObject()
+    );
+
+    private static IEnumerable<(string Path, string Method, JsonObject Operation)> Operations =>
+        Document.Value["paths"]!
+            .AsObject()
+            .SelectMany(path =>
+                path.Value!.AsObject()
+                    .Where(entry => Methods.Contains(entry.Key))
+                    .Select(entry => (path.Key, entry.Key, entry.Value!.AsObject()))
+            );
+
+    [Fact]
+    public void Paths_AreVersionlessKebabCaseUnderApi()
+    {
+        var problems = Document.Value["paths"]!
+            .AsObject()
+            .Select(path => path.Key)
+            .Where(path => !PathPattern().IsMatch(path))
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty(
+                "paths look like /api/<plural-noun>[/:id[/<action>]]: kebab-case nouns, camelCase parameters, no trailing slash"
+            );
+    }
+
+    [Fact]
+    public void Operations_AreNamedSummarizedAndTagged()
+    {
+        var ids = Operations.Select(op => op.Operation["operationId"]?.GetValue<string>()).ToList();
+        var problems = Operations
+            .Where(op =>
+                op.Operation["operationId"] is null
+                || !OperationIdPattern().IsMatch(op.Operation["operationId"]!.GetValue<string>())
+                || string.IsNullOrWhiteSpace(op.Operation["summary"]?.GetValue<string>())
+                || op.Operation["tags"]?.AsArray().Count != 1
+            )
+            .Select(op => $"{op.Method.ToUpperInvariant()} {op.Path}")
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty("every endpoint needs .WithName(\"VerbNoun\"), .WithSummary(...) and one group tag");
+        ids.Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void Errors_AreProblemDetails()
+    {
+        var problems = new List<string>();
+        foreach (var (path, method, operation) in Operations)
+        {
+            var responses = operation["responses"]!.AsObject();
+            var name = $"{method.ToUpperInvariant()} {path}";
+
+            problems.AddRange(
+                StandardProblems
+                    .Where(code => !responses.ContainsKey(code))
+                    .Select(code => $"{name}: missing {code}")
+            );
+            if (path.Contains('{', StringComparison.Ordinal) && !responses.ContainsKey("404"))
+            {
+                problems.Add($"{name}: has a path parameter but does not document 404");
+            }
+
+            if (operation.ContainsKey("requestBody") && !responses.ContainsKey("400"))
+            {
+                problems.Add($"{name}: has a body but does not document 400 (.ProducesValidationProblem())");
+            }
+
+            foreach (var (code, response) in responses)
+            {
+                var content = response!["content"]?.AsObject().Select(entry => entry.Key).ToList() ?? [];
+                var isError = code.StartsWith('4') || code.StartsWith('5');
+                if (isError && !content.SequenceEqual(["application/problem+json"]))
+                {
+                    problems.Add($"{name}: {code} must be application/problem+json (ProducesProblem)");
+                }
+
+                if (!isError && content.Any(type => type != "application/json"))
+                {
+                    problems.Add($"{name}: {code} must be application/json");
+                }
+            }
+        }
+
+        problems
+            .Should()
+            .BeEmpty(
+                "errors follow RFC 9457 problem details; use WithStandardProblems() + ProducesProblem()"
+            );
+    }
+
+    [Fact]
+    public void Methods_HaveConsistentSemantics()
+    {
+        var problems = new List<string>();
+        foreach (var (path, method, operation) in Operations)
+        {
+            var responses = operation["responses"]!.AsObject();
+            var name = $"{method.ToUpperInvariant()} {path}";
+            if (method == "get" && operation.ContainsKey("requestBody"))
+            {
+                problems.Add($"{name}: GET must not have a body");
+            }
+
+            if (
+                method == "post"
+                && !path.Contains('{', StringComparison.Ordinal)
+                && !responses.ContainsKey("201")
+            )
+            {
+                problems.Add(
+                    $"{name}: POST to a collection creates: return TypedResults.Created(location, body)"
+                );
+            }
+
+            if (method == "delete" && !responses.ContainsKey("204"))
+            {
+                problems.Add($"{name}: DELETE returns 204 No Content");
+            }
+        }
+
+        problems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Schemas_AreContractsWithCamelCaseProperties()
+    {
+        var problems = new List<string>();
+        var schemas = Document.Value["components"]?["schemas"]?.AsObject() ?? [];
+        foreach (var (name, schema) in schemas)
+        {
+            var isEnum = schema!["enum"] is not null;
+            var isProblem = name.EndsWith("ProblemDetails", StringComparison.Ordinal);
+            if (!isEnum && !isProblem && !ContractNamePattern().IsMatch(name))
+            {
+                problems.Add($"{name}: expose only *Request / *Response records, never domain types");
+            }
+
+            if (
+                isEnum
+                && schema["enum"]!
+                    .AsArray()
+                    .Any(value => value is null || !CamelCasePattern().IsMatch(value.ToString()))
+            )
+            {
+                problems.Add($"{name}: enum values must be camelCase strings (JsonStringEnumConverter)");
+            }
+
+            var properties = schema["properties"]?.AsObject().Select(entry => entry.Key) ?? [];
+            problems.AddRange(
+                properties.Where(p => !CamelCasePattern().IsMatch(p)).Select(p => $"{name}.{p}: camelCase")
+            );
+        }
+
+        problems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Operations_RequireAScope()
+    {
+        var problems = Operations
+            .Where(op =>
+                op.Operation["security"]?.AsArray().FirstOrDefault()?["Bearer"]?.AsArray().Count is null or 0
+            )
+            .Select(op => $"{op.Method.ToUpperInvariant()} {op.Path}")
+            .ToList();
+
+        problems.Should().BeEmpty("every business endpoint calls .RequireScope(<Feature>Scopes.Read|Write)");
+    }
+
+    [Fact]
+    public void Api_RequiresBearerAuthentication()
+    {
+        Document.Value["components"]?["securitySchemes"]?["Bearer"].Should().NotBeNull();
+        Document
+            .Value["security"]
+            ?.AsArray()
+            .Should()
+            .NotBeEmpty("anonymous endpoints are opt-in via AllowAnonymous()");
+    }
+
+    [GeneratedRegex(@"^/api(/[a-z]+(-[a-z]+)*(/\{[a-z][A-Za-z0-9]*\}(/[a-z]+(-[a-z]+)*)?)?)+$")]
+    private static partial Regex PathPattern();
+
+    [GeneratedRegex("^[A-Z][A-Za-z0-9]+$")]
+    private static partial Regex OperationIdPattern();
+
+    [GeneratedRegex("(Request|Response)$")]
+    private static partial Regex ContractNamePattern();
+
+    [GeneratedRegex("^[a-z][A-Za-z0-9]*$")]
+    private static partial Regex CamelCasePattern();
+}

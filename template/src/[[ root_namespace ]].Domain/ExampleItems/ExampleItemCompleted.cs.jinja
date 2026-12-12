@@ -1,0 +1,5 @@
+using [[ root_namespace ]].Domain.Common;
+
+namespace [[ root_namespace ]].Domain.ExampleItems;
+
+public sealed record ExampleItemCompleted(Guid ItemId, DateTimeOffset OccurredAt) : IDomainEvent;

@@ -1,0 +1,26 @@
+using [[ root_namespace ]].Application.Features.ExampleItems;
+using [[ root_namespace ]].Domain.ExampleItems;
+using [[ root_namespace ]].UnitTests.Fakes;
+
+namespace [[ root_namespace ]].UnitTests.ExampleItems;
+
+public sealed class ListExampleItemsTests
+{
+    [Fact]
+    public async Task Handle_ReturnsNewestFirst()
+    {
+        var repository = new InMemoryExampleItemRepository();
+        var older = ExampleItem.Create("Starszy", DateTimeOffset.UnixEpoch).Value;
+        var newer = ExampleItem.Create("Nowszy", DateTimeOffset.UnixEpoch.AddDays(1)).Value;
+        repository.Add(older);
+        repository.Add(newer);
+        await repository.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var items = await new ListExampleItems.Handler(repository).HandleAsync(
+            new ListExampleItems.Query(),
+            TestContext.Current.CancellationToken
+        );
+
+        items.Should().Equal(newer, older);
+    }
+}

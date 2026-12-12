@@ -1,0 +1,14 @@
+**/bin/
+**/obj/
+.git/
+.github/
+.claude/
+.vs/
+.idea/
+docs/
+tests/
+TestResults/
+coverage/
+*.md
+.env
+.env.*

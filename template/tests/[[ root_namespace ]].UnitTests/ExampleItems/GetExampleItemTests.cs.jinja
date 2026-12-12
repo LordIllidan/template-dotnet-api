@@ -1,0 +1,37 @@
+using [[ root_namespace ]].Application.Features.ExampleItems;
+using [[ root_namespace ]].Domain.Common;
+using [[ root_namespace ]].Domain.ExampleItems;
+using [[ root_namespace ]].UnitTests.Fakes;
+
+namespace [[ root_namespace ]].UnitTests.ExampleItems;
+
+public sealed class GetExampleItemTests
+{
+    private readonly InMemoryExampleItemRepository _repository = new();
+
+    [Fact]
+    public async Task Handle_ReturnsExistingItem()
+    {
+        var item = ExampleItem.Create("Pierwszy", DateTimeOffset.UnixEpoch).Value;
+        _repository.Add(item);
+        await _repository.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var result = await new GetExampleItem.Handler(_repository).HandleAsync(
+            new GetExampleItem.Query(item.Id),
+            TestContext.Current.CancellationToken
+        );
+
+        result.Value.Should().BeSameAs(item);
+    }
+
+    [Fact]
+    public async Task Handle_UnknownId_ReturnsNotFound()
+    {
+        var result = await new GetExampleItem.Handler(_repository).HandleAsync(
+            new GetExampleItem.Query(Guid.CreateVersion7()),
+            TestContext.Current.CancellationToken
+        );
+
+        result.Error!.Kind.Should().Be(ErrorKind.NotFound);
+    }
+}

@@ -1,0 +1,11 @@
+namespace [[ root_namespace ]].Domain.Common;
+
+/// <summary>
+/// Timestamps are stored with microsecond precision (PostgreSQL). Normalize every time value that enters an
+/// entity, so what the API returns right after a write equals what a later read returns.
+/// </summary>
+public static class Timestamp
+{
+    public static DateTimeOffset Normalize(DateTimeOffset value) =>
+        value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond)).ToUniversalTime();
+}

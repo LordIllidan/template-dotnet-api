@@ -1,0 +1,81 @@
+# Copier template: ASP.NET Core 10 (LTS) service API with layered architecture, PostgreSQL, OpenAPI.
+# Usage:
+#   copier copy --trust <path-or-git-url>/templates/dotnet-api ./svc-orders
+#   copier update --trust            # inside a generated repo, to pull template improvements
+_min_copier_version: "9.4.0"
+_subdirectory: template
+_answers_file: .copier-answers.yml
+# Same delimiters as the other templates: {{ }} stays literal (GitHub Actions, just).
+_envops:
+  block_start_string: "[%"
+  block_end_string: "%]"
+  variable_start_string: "[["
+  variable_end_string: "]]"
+  comment_start_string: "[#"
+  comment_end_string: "#]"
+  keep_trailing_newline: true
+
+project_name:
+  type: str
+  help: Repo name (kebab-case), e.g. svc-orders
+  default: svc-example
+  validator: >-
+    [% if not (project_name | regex_search('^[a-z][a-z0-9-]*[a-z0-9]$')) %]
+    must be kebab-case: lowercase letters, digits and dashes
+    [% endif %]
+
+root_namespace:
+  type: str
+  help: Root C# namespace and project prefix (PascalCase), e.g. Orders or Contoso.Orders
+  default: "[[ project_name | replace('svc-', '') | replace('-', ' ') | title | replace(' ', '') ]]"
+  validator: >-
+    [% if not (root_namespace | regex_search('^[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)*$')) %]
+    must be PascalCase segments separated by dots
+    [% endif %]
+
+domain:
+  type: str
+  help: Business domain / bounded context this service owns (e.g. orders, claims)
+  default: "[[ project_name | replace('svc-', '') ]]"
+
+http_port:
+  type: int
+  help: Local HTTP port for `just dev` (each service should get a unique default)
+  default: 5080
+
+db_name:
+  type: str
+  help: PostgreSQL database name (snake_case)
+  default: "[[ project_name | replace('svc-', '') | replace('-', '_') ]]"
+
+owner:
+  type: str
+  help: Owning team (Backstage group / CODEOWNERS), e.g. team-orders
+  default: team-platform
+
+github_org:
+  type: str
+  help: GitHub organization (for CODEOWNERS / catalog links)
+  default: my-org
+
+system_name:
+  type: str
+  help: System this service belongs to (Backstage system / system wrapper repo name)
+  default: my-system
+
+description:
+  type: str
+  help: One-line description
+  default: "[[ domain | capitalize ]] service API"
+
+# Normalize formatting for the chosen namespace (CSharpier sorts usings). Needs --trust.
+_tasks:
+  - command: dotnet tool restore
+  - command: dotnet csharpier format .
+
+_exclude:
+  - "copier.yml"
+  - ".git"
+  - "bin"
+  - "obj"
+  - "~*"

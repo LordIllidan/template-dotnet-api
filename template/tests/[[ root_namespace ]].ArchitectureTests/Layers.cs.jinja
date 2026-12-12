@@ -1,0 +1,46 @@
+using System.Reflection;
+using ArchUnitNET.Loader;
+using [[ root_namespace ]].Api.Hosting;
+using [[ root_namespace ]].Domain.Common;
+using [[ root_namespace ]].Infrastructure.Persistence;
+using Architecture = ArchUnitNET.Domain.Architecture;
+using Assembly = System.Reflection.Assembly;
+using Type = System.Type;
+
+namespace [[ root_namespace ]].ArchitectureTests;
+
+/// <summary>Loaded assemblies and namespace names shared by all architecture tests.</summary>
+internal static class Layers
+{
+    public const string Root = "[[ root_namespace ]]";
+    public const string Domain = Root + ".Domain";
+    public const string Application = Root + ".Application";
+    public const string Infrastructure = Root + ".Infrastructure";
+    public const string Api = Root + ".Api";
+
+    public static readonly Assembly DomainAssembly = typeof(Error).Assembly;
+    public static readonly Assembly ApplicationAssembly = [[ root_namespace ]].Application.DependencyInjection.Assembly;
+    public static readonly Assembly InfrastructureAssembly = typeof(AppDbContext).Assembly;
+    public static readonly Assembly ApiAssembly = typeof(ApiDefaults).Assembly;
+
+    public static readonly Assembly[] All =
+    [
+        DomainAssembly,
+        ApplicationAssembly,
+        InfrastructureAssembly,
+        ApiAssembly,
+    ];
+
+    public static readonly Architecture Architecture = new ArchLoader().LoadAssemblies(All).Build();
+
+    /// <summary>Types written in this repo (no compiler-generated helpers).</summary>
+    public static IEnumerable<Type> OwnTypes(Assembly assembly) =>
+        assembly
+            .GetTypes()
+            .Where(type =>
+                type.Namespace?.StartsWith(Root, StringComparison.Ordinal) == true
+                && !type.Name.Contains('<', StringComparison.Ordinal)
+                && type.GetCustomAttribute<System.Runtime.CompilerServices.CompilerGeneratedAttribute>()
+                    is null
+            );
+}

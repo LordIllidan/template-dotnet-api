@@ -1,0 +1,28 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using [[ root_namespace ]].Domain.Common;
+
+namespace [[ root_namespace ]].Api.Hosting;
+
+/// <summary>Maps expected failures (<see cref="Error"/>) to RFC 9457 problem details. One mapping for all endpoints.</summary>
+internal static class ErrorResults
+{
+    public static ProblemHttpResult ToProblem(this Error error) =>
+        TypedResults.Problem(
+            statusCode: error.Kind switch
+            {
+                ErrorKind.Validation => StatusCodes.Status400BadRequest,
+                ErrorKind.NotFound => StatusCodes.Status404NotFound,
+                ErrorKind.Conflict => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status500InternalServerError,
+            },
+            title: error.Message,
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = error.Code }
+        );
+
+    /// <summary>Documents the error responses every endpoint of a group can return.</summary>
+    public static RouteGroupBuilder WithStandardProblems(this RouteGroupBuilder group) =>
+        group
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status500InternalServerError);
+}

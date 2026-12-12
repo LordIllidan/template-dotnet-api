@@ -1,0 +1,60 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using [[ root_namespace ]].Infrastructure.Persistence;
+
+namespace [[ root_namespace ]].Infrastructure.Outbox;
+
+/// <summary>
+/// Publishes one batch of pending outbox messages. Rows are locked with SKIP LOCKED, so several instances of
+/// the service can run the dispatcher in parallel without sending a message twice concurrently.
+/// </summary>
+internal sealed partial class OutboxProcessor(
+    AppDbContext db,
+    IOutboxPublisher publisher,
+    TimeProvider time,
+    IOptions<OutboxOptions> options,
+    ILogger<OutboxProcessor> logger
+)
+{
+    public async Task<int> ProcessBatchAsync(CancellationToken cancellationToken)
+    {
+        var batchSize = options.Value.BatchSize;
+        var maxAttempts = options.Value.MaxAttempts;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var messages = await db
+            .OutboxMessages.FromSql(
+                $"""
+                SELECT * FROM outbox_messages
+                WHERE processed_at IS NULL AND attempts < {maxAttempts}
+                ORDER BY occurred_at
+                LIMIT {batchSize}
+                FOR UPDATE SKIP LOCKED
+                """
+            )
+            .ToListAsync(cancellationToken);
+
+        foreach (var message in messages)
+        {
+            try
+            {
+                await publisher.PublishAsync(message, cancellationToken);
+                message.MarkProcessed(time.GetUtcNow());
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // A broken message must not block the others; it is retried until MaxAttempts.
+                LogPublishFailed(logger, message.Type, message.Id, exception);
+                message.MarkFailed(exception.Message);
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return messages.Count;
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Publishing {EventType} {MessageId} failed")]
+    private static partial void LogPublishFailed(ILogger logger, string eventType, Guid messageId, Exception exception);
+}

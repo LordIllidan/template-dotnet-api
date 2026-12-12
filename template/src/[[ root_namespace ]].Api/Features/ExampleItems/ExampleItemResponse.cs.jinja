@@ -1,0 +1,16 @@
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].Api.Features.ExampleItems;
+
+/// <summary>Public representation of an item. Never return domain entities from endpoints.</summary>
+public sealed record ExampleItemResponse(
+    Guid Id,
+    string Name,
+    ExampleItemStatus Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? CompletedAt
+)
+{
+    public static ExampleItemResponse From(ExampleItem item) =>
+        new(item.Id, item.Name, item.Status, item.CreatedAt, item.CompletedAt);
+}

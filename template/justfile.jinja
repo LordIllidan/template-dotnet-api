@@ -1,0 +1,101 @@
+# Uniform task interface shared by ALL repos in the system (system wrapper calls these).
+# Requires: just, .NET SDK (global.json), Docker (database, integration tests), on Windows Git Bash (`sh`).
+# Agents: `just check` is the single pass/fail signal. Run it before saying "done".
+
+port := env("PORT", "[[ http_port ]]")
+api := "src/[[ root_namespace ]].Api"
+infra := "src/[[ root_namespace ]].Infrastructure"
+
+# List recipes
+default:
+    @just --list
+
+# Restore tools and packages, install git hooks (lefthook, if installed)
+setup:
+    dotnet tool restore
+    dotnet restore
+    sh -c 'if command -v lefthook >/dev/null 2>&1; then lefthook install; else echo "lefthook not installed: git hooks skipped (https://lefthook.dev)"; fi'
+
+# Run the API with hot reload against the local database (PORT=5081 just dev for parallel worktrees)
+dev: db-up
+    dotnet watch --project {{api}} run --urls http://localhost:{{port}}
+
+# Start / stop the local PostgreSQL (compose.yaml)
+db-up:
+    docker compose up -d --wait db
+
+db-down:
+    docker compose down
+
+# New EF Core migration after changing entities/configurations, e.g. `just db-migration-add AddDueDate`
+db-migration-add name:
+    dotnet ef migrations add {{name}} --project {{infra}} --startup-project {{api}} --output-dir Persistence/Migrations
+
+# Apply migrations to the local database
+db-update:
+    ASPNETCORE_ENVIRONMENT=Development dotnet ef database update --project {{infra}} --startup-project {{api}}
+
+# Development JWT with scopes (prints the token; use as `Authorization: Bearer <token>`)
+token *scopes="example-items.read example-items.write":
+    sh -c 'args=""; for s in {{scopes}}; do args="$args --scope $s"; done; dotnet user-jwts create --project {{api}} $args --output token'
+
+# Build with analyzers; every warning is an error. Regenerates docs/api/openapi.json.
+build:
+    dotnet build --nologo
+
+# Format all C# files (CSharpier)
+fmt:
+    dotnet csharpier format .
+
+# Format one file (used by the agent PostToolUse hook)
+fmt-file file:
+    dotnet csharpier format "{{file}}"
+
+# Check formatting without changing files
+fmt-check:
+    dotnet csharpier check .
+
+# Unit tests (Domain + Application, no I/O)
+test-unit:
+    dotnet test --project tests/[[ root_namespace ]].UnitTests --no-build
+
+# Architecture, conventions and API standards (docs/api/openapi.json)
+arch:
+    dotnet test --project tests/[[ root_namespace ]].ArchitectureTests --no-build
+
+# Integration tests: real HTTP + PostgreSQL in Docker (Testcontainers)
+test-integration:
+    dotnet test --project tests/[[ root_namespace ]].IntegrationTests --no-build
+
+# All tests with code coverage (Cobertura reports in TestResults/)
+test:
+    rm -rf TestResults
+    dotnet test --solution [[ root_namespace ]].slnx --no-build --results-directory "{{justfile_directory()}}/TestResults" --coverage --coverage-output-format cobertura
+
+# Merged coverage report (coverage/index.html) + thresholds. Raise them as the code grows; never lower.
+coverage:
+    dotnet reportgenerator -reports:"TestResults/*.cobertura.xml" -targetdir:coverage -reporttypes:"TextSummary;HtmlInline;Cobertura" -assemblyfilters:"-*Tests" -classfilters:"-*.Migrations.*" -filefilters:"-*/obj/*;-*.g.cs;-*.generated.cs" -verbosity:Warning
+    sh scripts/check-coverage.sh 80 75
+
+# Fails when the build changed the committed API contract (docs/api/openapi.json): commit it consciously.
+contract-check:
+    sh -c 'if git rev-parse --git-dir >/dev/null 2>&1; then git diff --exit-code -- docs/api || { echo "docs/api/openapi.json changed: review the API change (breaking?) and commit it."; exit 1; }; else echo "not a git repo: contract drift check skipped"; fi'
+
+# Fast gate for the agent Stop hook: format + build (analyzers) + unit + architecture tests
+check-fast: fmt-check build test-unit arch
+
+# Full local gate = what CI runs (except security scans and the image job)
+check: fmt-check build test coverage contract-check
+
+# Mutation testing (slow; CI runs it weekly): are the unit tests able to catch real bugs?
+# (MTP runner is in preview in Stryker 5; reports: tests/*UnitTests/StrykerOutput/)
+mutation:
+    cd tests/[[ root_namespace ]].UnitTests && dotnet stryker --test-runner mtp --project [[ root_namespace ]].Domain.csproj
+    cd tests/[[ root_namespace ]].UnitTests && dotnet stryker --test-runner mtp --project [[ root_namespace ]].Application.csproj
+
+# Container lint + build + smoke test (needs Docker; CI job `image` runs it too)
+image tag="[[ project_name ]]:local":
+    docker run --rm -i hadolint/hadolint:v2.16.1 < Dockerfile
+    docker build -t {{tag}} .
+    docker run --rm -d -p 8080:8080 -e ConnectionStrings__Database="Host=unused" --name [[ project_name ]]-smoke {{tag}}
+    sh -c 'for i in $(seq 1 20); do curl -sf http://localhost:8080/healthz/live && break; sleep 1; done; status=$?; docker stop [[ project_name ]]-smoke >/dev/null; exit $status'

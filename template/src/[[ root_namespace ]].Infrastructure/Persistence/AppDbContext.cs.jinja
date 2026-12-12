@@ -1,0 +1,54 @@
+using Microsoft.EntityFrameworkCore;
+using [[ root_namespace ]].Application.Abstractions;
+using [[ root_namespace ]].Domain.Common;
+using [[ root_namespace ]].Domain.ExampleItems;
+using [[ root_namespace ]].Infrastructure.Outbox;
+
+namespace [[ root_namespace ]].Infrastructure.Persistence;
+
+/// <summary>
+/// The only DbContext. Mappings live in Configurations/ (one IEntityTypeConfiguration per entity).
+/// Schema changes: `just db-migration-add Name` (never EnsureCreated, never manual SQL in code).
+/// Saving also moves the aggregates' domain events into the outbox, in the same transaction.
+/// </summary>
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IUnitOfWork
+{
+    public DbSet<ExampleItem> ExampleItems => Set<ExampleItem>();
+
+    internal DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        MoveDomainEventsToOutbox();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default
+    )
+    {
+        MoveDomainEventsToOutbox();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    async Task IUnitOfWork.SaveChangesAsync(CancellationToken cancellationToken) =>
+        await SaveChangesAsync(cancellationToken);
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+    private void MoveDomainEventsToOutbox()
+    {
+        var aggregates = ChangeTracker
+            .Entries<AggregateRoot>()
+            .Select(entry => entry.Entity)
+            .Where(aggregate => aggregate.DomainEvents.Count > 0)
+            .ToList();
+        foreach (var aggregate in aggregates)
+        {
+            OutboxMessages.AddRange(aggregate.DomainEvents.Select(OutboxMessage.From));
+            aggregate.ClearDomainEvents();
+        }
+    }
+}

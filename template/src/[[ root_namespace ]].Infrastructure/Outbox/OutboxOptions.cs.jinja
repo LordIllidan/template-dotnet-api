@@ -1,0 +1,19 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace [[ root_namespace ]].Infrastructure.Outbox;
+
+/// <summary>Bound from the <c>Outbox</c> configuration section.</summary>
+public sealed class OutboxOptions
+{
+    /// <summary>Runs the background dispatcher. Tests switch it off and run <c>OutboxProcessor</c> directly.</summary>
+    public bool Enabled { get; set; } = true;
+
+    public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    [Range(1, 1000)]
+    public int BatchSize { get; set; } = 50;
+
+    /// <summary>After this many failed attempts a message stays in the table for a human to inspect.</summary>
+    [Range(1, 100)]
+    public int MaxAttempts { get; set; } = 10;
+}

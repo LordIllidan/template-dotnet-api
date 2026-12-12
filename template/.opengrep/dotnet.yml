@@ -1,0 +1,46 @@
+# Project SAST rules (Opengrep, Semgrep-compatible syntax). Run in CI: security.yml `sast` job.
+# Add a rule here when a security review finding repeats. Every message says how to fix it.
+rules:
+  - id: token-validation-disabled
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Disabling token validation accepts forged tokens. Configure Authority/ValidAudiences
+      (Authentication:Schemes:Bearer) instead of switching checks off.
+    pattern-either:
+      - pattern: 'ValidateIssuer = false'
+      - pattern: 'ValidateAudience = false'
+      - pattern: 'ValidateLifetime = false'
+      - pattern: 'ValidateIssuerSigningKey = false'
+      - pattern: 'RequireHttpsMetadata = false'
+
+  - id: allow-anonymous-outside-hosting
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Anonymous endpoints are opt-in and reviewed: only health checks and the OpenAPI document
+      (Api/Hosting). Business endpoints require an authenticated caller.
+    paths:
+      include: ['src/**/Features/**']
+    pattern-either:
+      - pattern: $X.AllowAnonymous()
+      - pattern: '[AllowAnonymous]'
+
+  - id: cors-any-origin
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      CORS with any origin lets every website call this API from a browser. The gateway/BFF fronts
+      the API; if CORS is needed, list exact origins from configuration.
+    pattern: $P.AllowAnyOrigin()
+
+  - id: exception-details-in-response
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Exception messages/stack traces leak internals. Return problem details via the exception
+      handler (UseExceptionHandler) and log the exception instead.
+    pattern-either:
+      - pattern: 'TypedResults.Problem(..., detail: $E.Message, ...)'
+      - pattern: 'Results.Problem(..., detail: $E.Message, ...)'
+      - pattern: 'TypedResults.Problem($E.ToString(), ...)'

@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+# Build stage: restore first (cached layer), then publish.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY global.json NuGet.config Directory.Build.props Directory.Packages.props BannedSymbols.txt .editorconfig ./
+COPY src/[[ root_namespace ]].Domain/*.csproj src/[[ root_namespace ]].Domain/
+COPY src/[[ root_namespace ]].Application/*.csproj src/[[ root_namespace ]].Application/
+COPY src/[[ root_namespace ]].Infrastructure/*.csproj src/[[ root_namespace ]].Infrastructure/
+COPY src/[[ root_namespace ]].Api/*.csproj src/[[ root_namespace ]].Api/
+RUN dotnet restore src/[[ root_namespace ]].Api/[[ root_namespace ]].Api.csproj
+COPY src/ src/
+# The OpenAPI document is generated (and checked) in CI, not inside the image build.
+RUN dotnet publish src/[[ root_namespace ]].Api/[[ root_namespace ]].Api.csproj --no-restore -c Release -o /app \
+    -p:OpenApiGenerateDocuments=false -p:UseAppHost=false
+
+# Runtime stage: chiseled (distroless) image, runs as non-root, no shell, no package manager.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled
+WORKDIR /app
+COPY --from=build /app .
+ENV ASPNETCORE_HTTP_PORTS=8080
+EXPOSE 8080
+# 1654 = the non-root "app" user of the .NET images ($APP_UID).
+USER 1654
+ENTRYPOINT ["dotnet", "[[ root_namespace ]].Api.dll"]

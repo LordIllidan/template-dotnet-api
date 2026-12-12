@@ -1,0 +1,10 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace [[ root_namespace ]].Infrastructure.Persistence;
+
+/// <summary>Bound from <c>ConnectionStrings:Database</c>; validated at startup.</summary>
+public sealed class DatabaseOptions
+{
+    [Required]
+    public string ConnectionString { get; set; } = string.Empty;
+}

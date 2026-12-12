@@ -1,0 +1,18 @@
+using [[ root_namespace ]].Api.Features.ExampleItems;
+using [[ root_namespace ]].Api.Hosting;
+using [[ root_namespace ]].Application;
+using [[ root_namespace ]].Infrastructure;
+
+// Composition root. Keep it short: cross-cutting setup lives in Hosting/, endpoints in Features/.
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddApiDefaults();
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure();
+
+var app = builder.Build();
+
+app.UseApiDefaults();
+app.MapExampleItemEndpoints();
+
+await app.RunAsync();

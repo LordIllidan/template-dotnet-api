@@ -1,0 +1,11 @@
+namespace [[ root_namespace ]].Infrastructure.Outbox;
+
+/// <summary>
+/// Sends one outbox message to the message broker. The template ships <see cref="LoggingOutboxPublisher"/>;
+/// replace it with a broker adapter (e.g. Wolverine, RabbitMQ, Kafka) when the system's broker is chosen.
+/// Throwing marks the message as failed; it is retried on the next poll.
+/// </summary>
+internal interface IOutboxPublisher
+{
+    Task PublishAsync(OutboxMessage message, CancellationToken cancellationToken);
+}

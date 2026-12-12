@@ -1,0 +1,67 @@
+using Microsoft.Extensions.Time.Testing;
+using [[ root_namespace ]].Application.Features.ExampleItems;
+using [[ root_namespace ]].Domain.Common;
+using [[ root_namespace ]].Domain.ExampleItems;
+using [[ root_namespace ]].UnitTests.Fakes;
+
+namespace [[ root_namespace ]].UnitTests.ExampleItems;
+
+public sealed class CompleteExampleItemTests
+{
+    private readonly InMemoryExampleItemRepository _repository = new();
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 15, 10, 0, 0, TimeSpan.Zero));
+
+    private CompleteExampleItem.Handler Handler => new(_repository, _repository, _time);
+
+    [Fact]
+    public async Task Handle_MarksItemDone()
+    {
+        var item = await SeedAsync();
+        _time.Advance(TimeSpan.FromHours(1));
+
+        var result = await Handler.HandleAsync(
+            new CompleteExampleItem.Command(item.Id),
+            TestContext.Current.CancellationToken
+        );
+
+        result.IsSuccess.Should().BeTrue();
+        item.Status.Should().Be(ExampleItemStatus.Done);
+        item.CompletedAt.Should().Be(_time.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task Handle_UnknownId_ReturnsNotFound()
+    {
+        var result = await Handler.HandleAsync(
+            new CompleteExampleItem.Command(Guid.CreateVersion7()),
+            TestContext.Current.CancellationToken
+        );
+
+        result.Error!.Kind.Should().Be(ErrorKind.NotFound);
+    }
+
+    [Fact]
+    public async Task Handle_AlreadyDone_ReturnsConflict()
+    {
+        var item = await SeedAsync();
+        await Handler.HandleAsync(
+            new CompleteExampleItem.Command(item.Id),
+            TestContext.Current.CancellationToken
+        );
+
+        var result = await Handler.HandleAsync(
+            new CompleteExampleItem.Command(item.Id),
+            TestContext.Current.CancellationToken
+        );
+
+        result.Error.Should().Be(ExampleItemErrors.AlreadyDone);
+    }
+
+    private async Task<ExampleItem> SeedAsync()
+    {
+        var item = ExampleItem.Create("Pierwszy", _time.GetUtcNow()).Value;
+        _repository.Add(item);
+        await _repository.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return item;
+    }
+}

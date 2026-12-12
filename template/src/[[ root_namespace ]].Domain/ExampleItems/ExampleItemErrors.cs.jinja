@@ -1,0 +1,25 @@
+using [[ root_namespace ]].Domain.Common;
+
+namespace [[ root_namespace ]].Domain.ExampleItems;
+
+/// <summary>All expected failures of <see cref="ExampleItem"/>. Codes are part of the API contract.</summary>
+public static class ExampleItemErrors
+{
+    public static readonly Error NameRequired = Error.Validation(
+        "example_item.name_required",
+        "Name is required."
+    );
+
+    public static readonly Error NameTooLong = Error.Validation(
+        "example_item.name_too_long",
+        $"Name must have at most {ExampleItem.NameMaxLength} characters."
+    );
+
+    public static readonly Error AlreadyDone = Error.Conflict(
+        "example_item.already_done",
+        "The item is already done."
+    );
+
+    public static Error NotFound(Guid id) =>
+        Error.NotFound("example_item.not_found", $"Item '{id}' does not exist.");
+}

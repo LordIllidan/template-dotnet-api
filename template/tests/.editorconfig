@@ -1,0 +1,8 @@
+# Test projects: readable test names and xUnit conventions.
+[*.cs]
+dotnet_diagnostic.CA1707.severity = none # Method_Scenario_Expected test names use underscores
+dotnet_diagnostic.CA1515.severity = none # xUnit test classes must be public
+dotnet_diagnostic.CA1861.severity = none # constant arrays in test data
+dotnet_diagnostic.CA2234.severity = none # string URIs in HttpClient calls are fine in tests
+dotnet_diagnostic.CA1001.severity = none # fixtures are disposed by xUnit (IAsyncLifetime)
+dotnet_naming_rule.async_methods.severity = none # test methods are async without the suffix

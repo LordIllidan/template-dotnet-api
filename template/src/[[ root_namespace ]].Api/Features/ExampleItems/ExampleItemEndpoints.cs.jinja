@@ -1,0 +1,99 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using [[ root_namespace ]].Api.Hosting;
+using [[ root_namespace ]].Application.Features.ExampleItems;
+
+namespace [[ root_namespace ]].Api.Features.ExampleItems;
+
+/// <summary>
+/// HTTP adapter of the ExampleItems feature: binds input, calls one use case handler, maps the result.
+/// No business logic here. Standards (checked on docs/api/openapi.json): docs/references/api-standards.md.
+/// </summary>
+internal static class ExampleItemEndpoints
+{
+    private const string BasePath = "/api/example-items";
+
+    public static IEndpointRouteBuilder MapExampleItemEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup(BasePath).WithTags("ExampleItems").WithStandardProblems();
+
+        group
+            .MapGet("", ListAsync)
+            .WithName("ListExampleItems")
+            .WithSummary("List items, newest first")
+            .RequireScope(ExampleItemScopes.Read);
+
+        group
+            .MapGet("/{id:guid}", GetAsync)
+            .WithName("GetExampleItem")
+            .WithSummary("Get one item")
+            .RequireScope(ExampleItemScopes.Read)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group
+            .MapPost("", CreateAsync)
+            .WithName("CreateExampleItem")
+            .WithSummary("Create an item")
+            .RequireScope(ExampleItemScopes.Write)
+            .ProducesValidationProblem();
+
+        group
+            .MapPost("/{id:guid}/complete", CompleteAsync)
+            .WithName("CompleteExampleItem")
+            .WithSummary("Mark an item as done")
+            .RequireScope(ExampleItemScopes.Write)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        return app;
+    }
+
+    private static async Task<Ok<ExampleItemResponse[]>> ListAsync(
+        ListExampleItems.Handler handler,
+        CancellationToken cancellationToken
+    )
+    {
+        var items = await handler.HandleAsync(new ListExampleItems.Query(), cancellationToken);
+        return TypedResults.Ok(items.Select(ExampleItemResponse.From).ToArray());
+    }
+
+    private static async Task<Results<Ok<ExampleItemResponse>, ProblemHttpResult>> GetAsync(
+        Guid id,
+        GetExampleItem.Handler handler,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = await handler.HandleAsync(new GetExampleItem.Query(id), cancellationToken);
+        return result.IsSuccess
+            ? TypedResults.Ok(ExampleItemResponse.From(result.Value))
+            : result.Error!.ToProblem();
+    }
+
+    private static async Task<Results<Created<ExampleItemResponse>, ProblemHttpResult>> CreateAsync(
+        CreateExampleItemRequest request,
+        CreateExampleItem.Handler handler,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = await handler.HandleAsync(
+            new CreateExampleItem.Command(request.Name),
+            cancellationToken
+        );
+        if (!result.IsSuccess)
+        {
+            return result.Error!.ToProblem();
+        }
+
+        var response = ExampleItemResponse.From(result.Value);
+        return TypedResults.Created($"{BasePath}/{response.Id}", response);
+    }
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> CompleteAsync(
+        Guid id,
+        CompleteExampleItem.Handler handler,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = await handler.HandleAsync(new CompleteExampleItem.Command(id), cancellationToken);
+        return result.IsSuccess ? TypedResults.NoContent() : result.Error!.ToProblem();
+    }
+}

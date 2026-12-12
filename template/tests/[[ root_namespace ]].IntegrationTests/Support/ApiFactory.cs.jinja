@@ -1,0 +1,70 @@
+using System.Diagnostics;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry.Trace;
+using Testcontainers.PostgreSql;
+using [[ root_namespace ]].Infrastructure.Persistence;
+using [[ root_namespace ]].IntegrationTests.Support;
+
+[assembly: AssemblyFixture(typeof(ApiFactory))]
+
+namespace [[ root_namespace ]].IntegrationTests.Support;
+
+/// <summary>
+/// The real app (all middleware, DI, EF Core) against a throwaway PostgreSQL with migrations applied.
+/// Authentication is replaced by <see cref="TestAuthHandler"/>; everything else is production code.
+/// </summary>
+public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    // Same major version as production. Keep in sync with compose.yaml.
+    private const string PostgresImage =
+        "postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58";
+
+    private readonly PostgreSqlContainer _database = new PostgreSqlBuilder(PostgresImage).Build();
+
+    public async ValueTask InitializeAsync()
+    {
+        await _database.StartAsync();
+        await using var scope = Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+    }
+
+    /// <summary>Spans exported by the app during the test run (OpenTelemetry in-memory exporter).</summary>
+    public LockedCollection<Activity> ExportedSpans { get; } = new();
+
+    /// <summary>Client with a valid identity and the given scopes (see <see cref="TestAuthHandler"/>).</summary>
+    public HttpClient CreateAuthenticatedClient(params string[] scopes)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(
+            TestAuthHandler.SchemeName,
+            $"test-user|{string.Join(' ', scopes)}"
+        );
+        return client;
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await _database.DisposeAsync();
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.UseSetting("ConnectionStrings:Database", _database.GetConnectionString());
+        // Tests run the outbox processor explicitly (deterministic); the background dispatcher is off.
+        builder.UseSetting("Outbox:Enabled", "false");
+        builder.ConfigureTestServices(services =>
+        {
+            services
+                .AddAuthentication(TestAuthHandler.SchemeName)
+                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+            services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(ExportedSpans));
+        });
+    }
+}

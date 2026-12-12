@@ -1,0 +1,32 @@
+using [[ root_namespace ]].Application.Abstractions;
+using [[ root_namespace ]].Application.Features.ExampleItems;
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].UnitTests.Fakes;
+
+/// <summary>In-memory port implementation for handler tests. Prefer fakes over mocks: tests assert state, not calls.</summary>
+public sealed class InMemoryExampleItemRepository : IExampleItemRepository, IUnitOfWork
+{
+    private readonly List<ExampleItem> _pending = [];
+    private readonly List<ExampleItem> _saved = [];
+
+    public IReadOnlyList<ExampleItem> Saved => _saved;
+
+    public int SaveCount { get; private set; }
+
+    public Task<ExampleItem?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(_saved.Find(item => item.Id == id));
+
+    public Task<IReadOnlyList<ExampleItem>> ListAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExampleItem>>([.. _saved]);
+
+    public void Add(ExampleItem item) => _pending.Add(item);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        _saved.AddRange(_pending);
+        _pending.Clear();
+        SaveCount++;
+        return Task.CompletedTask;
+    }
+}

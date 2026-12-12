@@ -1,0 +1,18 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].Infrastructure.Persistence.Configurations;
+
+internal sealed class ExampleItemConfiguration : IEntityTypeConfiguration<ExampleItem>
+{
+    public void Configure(EntityTypeBuilder<ExampleItem> builder)
+    {
+        builder.HasKey(item => item.Id);
+        builder.Ignore(item => item.DomainEvents);
+        builder.Property(item => item.Id).ValueGeneratedNever();
+        builder.Property(item => item.Name).HasMaxLength(ExampleItem.NameMaxLength).IsRequired();
+        builder.Property(item => item.Status).HasConversion<string>().HasMaxLength(20);
+        builder.HasIndex(item => item.CreatedAt);
+    }
+}

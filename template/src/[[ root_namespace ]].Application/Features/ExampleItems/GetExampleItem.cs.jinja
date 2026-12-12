@@ -1,0 +1,21 @@
+using [[ root_namespace ]].Domain.Common;
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].Application.Features.ExampleItems;
+
+/// <summary>Use case: read one item.</summary>
+public static class GetExampleItem
+{
+    public sealed record Query(Guid Id);
+
+    public sealed class Handler(IExampleItemRepository items)
+    {
+        public async Task<Result<ExampleItem>> HandleAsync(Query query, CancellationToken cancellationToken)
+        {
+            var item = await items.FindAsync(query.Id, cancellationToken);
+            return item is null
+                ? Result.Failure<ExampleItem>(ExampleItemErrors.NotFound(query.Id))
+                : Result.Success(item);
+        }
+    }
+}

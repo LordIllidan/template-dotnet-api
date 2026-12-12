@@ -1,0 +1,16 @@
+using Microsoft.Extensions.Logging;
+
+namespace [[ root_namespace ]].Infrastructure.Outbox;
+
+/// <summary>Default publisher until a broker exists: writes the event to the log (visible in OpenTelemetry).</summary>
+internal sealed partial class LoggingOutboxPublisher(ILogger<LoggingOutboxPublisher> logger) : IOutboxPublisher
+{
+    public Task PublishAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        LogPublished(logger, message.Type, message.Id);
+        return Task.CompletedTask;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Published {EventType} {MessageId}")]
+    private static partial void LogPublished(ILogger logger, string eventType, Guid messageId);
+}

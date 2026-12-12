@@ -1,0 +1,11 @@
+namespace [[ root_namespace ]].Domain.Common;
+
+/// <summary>
+/// Something that happened in the domain (past tense, e.g. ExampleItemCreated). Raised by aggregates, stored in
+/// the outbox in the same transaction and published to other services. Its shape is a contract: add fields,
+/// never rename or remove them.
+/// </summary>
+public interface IDomainEvent
+{
+    DateTimeOffset OccurredAt { get; }
+}

@@ -1,0 +1,13 @@
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].Application.Features.ExampleItems;
+
+/// <summary>Port: persistence of <see cref="ExampleItem"/>. Implemented in Infrastructure.</summary>
+public interface IExampleItemRepository
+{
+    Task<ExampleItem?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ExampleItem>> ListAsync(CancellationToken cancellationToken);
+
+    void Add(ExampleItem item);
+}

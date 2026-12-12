@@ -1,0 +1,46 @@
+namespace [[ root_namespace ]].ArchitectureTests;
+
+/// <summary>Every use case has unit tests and every endpoint group has integration tests (by file name).</summary>
+public sealed class TestCoverageConventionTests
+{
+    [Fact]
+    public void EveryUseCase_HasUnitTestClass()
+    {
+        var tests = TestClassNames("tests");
+        var missing = Layers
+            .OwnTypes(Layers.ApplicationAssembly)
+            .Where(type => type is { IsNested: true, Name: "Handler" })
+            .Select(handler => $"{handler.DeclaringType!.Name}Tests")
+            .Where(name => !tests.Contains(name))
+            .ToList();
+
+        missing
+            .Should()
+            .BeEmpty("add tests/*UnitTests/<Feature>/<UseCase>Tests.cs covering success and each Error");
+    }
+
+    [Fact]
+    public void EveryEndpointGroup_HasIntegrationTestClass()
+    {
+        var tests = TestClassNames("tests");
+        var missing = Layers
+            .OwnTypes(Layers.ApiAssembly)
+            .Where(type => type.Name.EndsWith("Endpoints", StringComparison.Ordinal))
+            .Select(type => $"{type.Name}Tests")
+            .Where(name => !tests.Contains(name))
+            .ToList();
+
+        missing
+            .Should()
+            .BeEmpty(
+                "add tests/*IntegrationTests/<Feature>/<Feature>EndpointsTests.cs (real HTTP + database)"
+            );
+    }
+
+    private static HashSet<string> TestClassNames(string folder) =>
+        RepositoryFiles
+            .SourceFiles(folder)
+            .Select(Path.GetFileNameWithoutExtension)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+}

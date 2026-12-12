@@ -1,0 +1,9 @@
+namespace [[ root_namespace ]].Domain.Common;
+
+/// <summary>Category of an expected failure. The API maps it to an HTTP status (400/404/409).</summary>
+public enum ErrorKind
+{
+    Validation,
+    NotFound,
+    Conflict,
+}

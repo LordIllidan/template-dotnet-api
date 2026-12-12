@@ -1,0 +1,16 @@
+using Microsoft.EntityFrameworkCore;
+using [[ root_namespace ]].Application.Features.ExampleItems;
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].Infrastructure.Persistence.Repositories;
+
+internal sealed class ExampleItemRepository(AppDbContext db) : IExampleItemRepository
+{
+    public Task<ExampleItem?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        db.ExampleItems.FirstOrDefaultAsync(item => item.Id == id, cancellationToken);
+
+    public async Task<IReadOnlyList<ExampleItem>> ListAsync(CancellationToken cancellationToken) =>
+        await db.ExampleItems.AsNoTracking().ToListAsync(cancellationToken);
+
+    public void Add(ExampleItem item) => db.ExampleItems.Add(item);
+}

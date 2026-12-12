@@ -1,0 +1,27 @@
+using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace [[ root_namespace ]].Application;
+
+public static class DependencyInjection
+{
+    /// <summary>
+    /// Registers every use case handler (nested <c>Handler</c> class of a Features/* use case) as scoped.
+    /// New use cases need no registration code.
+    /// </summary>
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        var handlers = typeof(DependencyInjection)
+            .Assembly.GetTypes()
+            .Where(type => type is { Name: "Handler", IsClass: true, IsAbstract: false, IsNested: true });
+        foreach (var handler in handlers)
+        {
+            services.AddScoped(handler);
+        }
+
+        services.AddSingleton(TimeProvider.System);
+        return services;
+    }
+
+    public static Assembly Assembly => typeof(DependencyInjection).Assembly;
+}

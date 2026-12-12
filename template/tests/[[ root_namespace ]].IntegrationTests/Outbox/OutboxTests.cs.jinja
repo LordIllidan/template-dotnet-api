@@ -1,0 +1,44 @@
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using [[ root_namespace ]].Api.Features.ExampleItems;
+using [[ root_namespace ]].Domain.ExampleItems;
+using [[ root_namespace ]].Infrastructure.Outbox;
+using [[ root_namespace ]].Infrastructure.Persistence;
+using [[ root_namespace ]].IntegrationTests.Support;
+
+namespace [[ root_namespace ]].IntegrationTests.Outbox;
+
+/// <summary>Domain events reach the outbox in the same transaction and are published by the processor.</summary>
+public sealed class OutboxTests(ApiFactory api)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task CreatingAnItem_StoresEventInOutbox_ThenProcessorPublishesIt()
+    {
+        using var client = api.CreateAuthenticatedClient(ExampleItemScopes.Write);
+        var response = await client.PostAsJsonAsync("/api/example-items", new { name = "Z outboxa" }, Ct);
+        var item = (await response.Content.ReadFromJsonAsync<ExampleItemResponse>(ApiJson.Options, Ct))!;
+
+        var stored = await FindMessageAsync(item.Id);
+        stored.Type.Should().Be(nameof(ExampleItemCreated));
+        stored.ProcessedAt.Should().BeNull();
+
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            var processed = await scope.ServiceProvider.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(Ct);
+            processed.Should().BeGreaterThan(0);
+        }
+
+        (await FindMessageAsync(item.Id)).ProcessedAt.Should().NotBeNull();
+    }
+
+    private async Task<OutboxMessage> FindMessageAsync(Guid itemId)
+    {
+        await using var scope = api.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var messages = await db.OutboxMessages.AsNoTracking().ToListAsync(Ct);
+        return messages.Single(message => message.Payload.Contains(itemId.ToString(), StringComparison.Ordinal));
+    }
+}

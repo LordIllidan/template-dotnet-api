@@ -1,0 +1,24 @@
+# [[ project_name ]]
+
+[[ description ]] (ASP.NET Core 10, PostgreSQL). Owner: [[ owner ]]. System: [[ system_name ]].
+
+## Start
+
+```sh
+just setup        # tools, packages, git hooks
+just dev          # PostgreSQL in Docker + API on http://localhost:[[ http_port ]]
+just db-update    # first run: apply migrations
+just token        # JWT for local calls
+```
+
+API reference (development): `http://localhost:[[ http_port ]]/scalar`. Contract: `docs/api/openapi.json`.
+
+After the first `just setup`, commit the generated `packages.lock.json` files: CI restores in locked mode.
+
+## Quality
+
+`just check` runs what CI runs. See `AGENTS.md` and `docs/references/quality-gates.md`.
+
+## Generated from
+
+Copier template `dotnet-api`. Update with `copier update --trust`.

@@ -1,0 +1,63 @@
+using [[ root_namespace ]].Domain.Common;
+
+namespace [[ root_namespace ]].Domain.ExampleItems;
+
+/// <summary>
+/// Example aggregate. State changes only through methods that enforce the rules (no public setters,
+/// checked by the architecture tests). Time is passed in (never read from the clock) and normalized.
+/// </summary>
+public sealed class ExampleItem : AggregateRoot
+{
+    public const int NameMaxLength = 200;
+
+    // Used by EF Core (constructor binding) and by Create.
+    private ExampleItem(Guid id, string name, DateTimeOffset createdAt)
+    {
+        Id = id;
+        Name = name;
+        CreatedAt = createdAt;
+        Status = ExampleItemStatus.New;
+    }
+
+    public Guid Id { get; private set; }
+
+    public string Name { get; private set; }
+
+    public ExampleItemStatus Status { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset? CompletedAt { get; private set; }
+
+    public static Result<ExampleItem> Create(string name, DateTimeOffset now)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0)
+        {
+            return Result.Failure<ExampleItem>(ExampleItemErrors.NameRequired);
+        }
+
+        if (trimmed.Length > NameMaxLength)
+        {
+            return Result.Failure<ExampleItem>(ExampleItemErrors.NameTooLong);
+        }
+
+        var createdAt = Timestamp.Normalize(now);
+        var item = new ExampleItem(Guid.CreateVersion7(createdAt), trimmed, createdAt);
+        item.AddDomainEvent(new ExampleItemCreated(item.Id, item.Name, createdAt));
+        return Result.Success(item);
+    }
+
+    public Result<ExampleItem> Complete(DateTimeOffset now)
+    {
+        if (Status == ExampleItemStatus.Done)
+        {
+            return Result.Failure<ExampleItem>(ExampleItemErrors.AlreadyDone);
+        }
+
+        Status = ExampleItemStatus.Done;
+        CompletedAt = Timestamp.Normalize(now);
+        AddDomainEvent(new ExampleItemCompleted(Id, CompletedAt.Value));
+        return Result.Success(this);
+    }
+}

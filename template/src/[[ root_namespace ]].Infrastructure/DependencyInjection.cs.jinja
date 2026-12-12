@@ -1,0 +1,35 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using [[ root_namespace ]].Application.Abstractions;
+using [[ root_namespace ]].Application.Features.ExampleItems;
+using [[ root_namespace ]].Infrastructure.Outbox;
+using [[ root_namespace ]].Infrastructure.Persistence;
+using [[ root_namespace ]].Infrastructure.Persistence.Repositories;
+
+namespace [[ root_namespace ]].Infrastructure;
+
+public static class DependencyInjection
+{
+    /// <summary>Registers adapters for all Application ports. Options are bound by the host (Api).</summary>
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services)
+    {
+        services.AddDbContext<AppDbContext>(
+            (provider, options) =>
+                options
+                    .UseNpgsql(
+                        provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString
+                    )
+                    .UseSnakeCaseNamingConvention()
+        );
+        services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<AppDbContext>());
+        services.AddScoped<IExampleItemRepository, ExampleItemRepository>();
+
+        services.AddScoped<OutboxProcessor>();
+        services.AddSingleton<IOutboxPublisher, LoggingOutboxPublisher>();
+        services.AddHostedService<OutboxDispatcher>();
+
+        services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", tags: ["ready"]);
+        return services;
+    }
+}

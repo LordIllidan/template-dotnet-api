@@ -1,0 +1,9 @@
+using System.ComponentModel.DataAnnotations;
+using [[ root_namespace ]].Domain.ExampleItems;
+
+namespace [[ root_namespace ]].Api.Features.ExampleItems;
+
+/// <summary>Body of POST /api/example-items. Shape validation here; business rules in the domain.</summary>
+public sealed record CreateExampleItemRequest(
+    [Required, StringLength(ExampleItem.NameMaxLength)] string Name
+);

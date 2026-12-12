@@ -1,0 +1,218 @@
+using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
+using [[ root_namespace ]].Application;
+using [[ root_namespace ]].Domain.Common;
+using [[ root_namespace ]].Infrastructure;
+using [[ root_namespace ]].Infrastructure.Persistence;
+
+namespace [[ root_namespace ]].ArchitectureTests;
+
+/// <summary>
+/// Code conventions that analyzers cannot express. Each failure message says how to fix it.
+/// See ARCHITECTURE.md and docs/references/api-standards.md.
+/// </summary>
+public sealed class ConventionTests
+{
+    private static IEnumerable<Type> Handlers =>
+        Layers
+            .OwnTypes(Layers.ApplicationAssembly)
+            .Where(type => type is { IsNested: true, Name: "Handler" });
+
+    [Fact]
+    public void UseCases_AreStaticClassesWithNestedSealedHandler()
+    {
+        var problems = new List<string>();
+        foreach (var handler in Handlers)
+        {
+            var useCase = handler.DeclaringType!;
+            if (!(useCase.IsAbstract && useCase.IsSealed))
+            {
+                problems.Add($"{useCase.Name}: a use case is a static class holding Command/Query + Handler");
+            }
+
+            if (!handler.IsSealed)
+            {
+                problems.Add($"{useCase.Name}.Handler must be sealed");
+            }
+
+            if (useCase.Namespace?.Contains(".Features.", StringComparison.Ordinal) != true)
+            {
+                problems.Add($"{useCase.Name}: use cases live in {Layers.Application}.Features.<Feature>");
+            }
+
+            var handle = handler.GetMethod("HandleAsync");
+            var parameters = handle?.GetParameters() ?? [];
+            if (
+                handle is null
+                || parameters.Length != 2
+                || parameters[^1].ParameterType != typeof(CancellationToken)
+            )
+            {
+                problems.Add($"{useCase.Name}.Handler needs HandleAsync(Command|Query, CancellationToken)");
+            }
+        }
+
+        Handlers.Should().NotBeEmpty();
+        problems.Should().BeEmpty("use cases follow one shape so agents can find and copy them");
+    }
+
+    [Fact]
+    public void DomainEntities_ChangeStateOnlyThroughMethods()
+    {
+        var problems = Layers
+            .OwnTypes(Layers.DomainAssembly)
+            .Where(type => type is { IsClass: true, IsAbstract: false } && type.GetProperty("Id") is not null)
+            .SelectMany(type =>
+                type.GetProperties()
+                    .Where(property => property.SetMethod?.IsPublic == true)
+                    .Select(property => $"{type.Name}.{property.Name} has a public setter")
+                    .Concat(
+                        type.GetConstructors()
+                            .Select(_ =>
+                                $"{type.Name} has a public constructor (use a factory method returning Result)"
+                            )
+                    )
+            )
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty("entities protect their invariants: use `private set` and a static Create method");
+    }
+
+    [Fact]
+    public void DomainEvents_AreSealedRecordsInPastTense()
+    {
+        var problems = Layers
+            .OwnTypes(Layers.DomainAssembly)
+            .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IDomainEvent).IsAssignableFrom(type))
+            .Where(type =>
+                !type.IsSealed
+                || type.GetMethod("<Clone>$") is null
+                || !(type.Name.EndsWith("ed", StringComparison.Ordinal) || type.Name.EndsWith("Deleted", StringComparison.Ordinal))
+            )
+            .Select(type => type.Name)
+            .ToList();
+
+        problems.Should().BeEmpty("events are immutable facts: `sealed record <Entity><PastTenseVerb>` (e.g. ItemCreated)");
+    }
+
+    [Fact]
+    public void Domain_UsesDateTimeOffsetNotDateTime()
+    {
+        var problems = Layers
+            .OwnTypes(Layers.DomainAssembly)
+            .SelectMany(type =>
+                type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            )
+            .Where(property =>
+                property.PropertyType == typeof(DateTime) || property.PropertyType == typeof(DateTime?)
+            )
+            .Select(property => $"{property.DeclaringType!.Name}.{property.Name}")
+            .ToList();
+
+        problems.Should().BeEmpty("DateTime loses the offset; use DateTimeOffset (UTC from TimeProvider)");
+    }
+
+    [Fact]
+    public void Ports_HaveExactlyOneInfrastructureAdapter()
+    {
+        var adapters = Layers
+            .OwnTypes(Layers.InfrastructureAssembly)
+            .Where(type => type is { IsClass: true, IsAbstract: false });
+        var problems = Layers
+            .OwnTypes(Layers.ApplicationAssembly)
+            .Where(type => type.IsInterface)
+            .Select(port => (port, count: adapters.Count(port.IsAssignableFrom)))
+            .Where(pair => pair.count != 1)
+            .Select(pair => $"{pair.port.Name}: {pair.count} implementations in Infrastructure")
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty("every port (interface in Application) needs one adapter in Infrastructure");
+    }
+
+    [Fact]
+    public void InfrastructureAdapters_AreInternalSealed()
+    {
+        var problems = Layers
+            .OwnTypes(Layers.InfrastructureAssembly)
+            .Where(type => type is { IsClass: true, IsAbstract: false, IsNested: false })
+            .Where(type => type.Namespace?.EndsWith(".Migrations", StringComparison.Ordinal) != true)
+            .Where(type => type != typeof(AppDbContext) && !type.Name.EndsWith("Options", StringComparison.Ordinal))
+            .Where(type => type.IsPublic || !type.IsSealed)
+            .Select(type => type.Name)
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty(
+                "adapters are reached only through ports and DependencyInjection: make them internal sealed"
+            );
+    }
+
+    [Fact]
+    public void Endpoints_AreStaticClassesInApiFeatures()
+    {
+        var problems = Layers
+            .OwnTypes(Layers.ApiAssembly)
+            .Where(type => type.Name.EndsWith("Endpoints", StringComparison.Ordinal))
+            .Where(type =>
+                !(type.IsAbstract && type.IsSealed)
+                || type.Namespace?.StartsWith($"{Layers.Api}.Features.", StringComparison.Ordinal) != true
+            )
+            .Select(type => type.FullName)
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty("endpoints are `static class <Feature>Endpoints` in Api/Features/<Feature>/");
+    }
+
+    [Fact]
+    public void ApiContracts_AreSealedRecordsNamedRequestOrResponse()
+    {
+        var problems = Layers
+            .OwnTypes(Layers.ApiAssembly)
+            .Where(type =>
+                type.Namespace?.StartsWith($"{Layers.Api}.Features.", StringComparison.Ordinal) == true
+            )
+            .Where(type => type is { IsClass: true, IsAbstract: false })
+            .Where(type =>
+                type.Name.EndsWith("Request", StringComparison.Ordinal)
+                || type.Name.EndsWith("Response", StringComparison.Ordinal)
+            )
+            .Where(type => !type.IsPublic || !type.IsSealed || type.GetMethod("<Clone>$") is null)
+            .Select(type => type.Name)
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty(
+                "contracts are `public sealed record`s (internal types are silently skipped by validation)"
+            );
+    }
+
+    [Fact]
+    public void CompositionRoot_ResolvesEveryHandler()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddOptions<DatabaseOptions>().Configure(options => options.ConnectionString = "Host=unused");
+        services.AddApplication();
+        services.AddInfrastructure();
+
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
+        );
+        using var scope = provider.CreateScope();
+        foreach (var handler in Handlers)
+        {
+            scope
+                .ServiceProvider.GetService(handler)
+                .Should()
+                .NotBeNull($"{handler.DeclaringType!.Name}.Handler must be resolvable");
+        }
+    }
+}

@@ -1,0 +1,25 @@
+using System.Security.Claims;
+
+namespace [[ root_namespace ]].Api.Hosting;
+
+/// <summary>Scope required by an endpoint; also documented in OpenAPI (see <see cref="ScopeOperationTransformer"/>).</summary>
+internal sealed record RequiredScope(string Scope);
+
+/// <summary>
+/// Per-endpoint authorization by OAuth scope (claim <c>scope</c> or <c>scp</c>, space separated).
+/// Every business endpoint declares one; ApiStandardsTests fail on operations without a scope.
+/// </summary>
+internal static class ScopeAuthorization
+{
+    public static TBuilder RequireScope<TBuilder>(this TBuilder builder, string scope)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder
+            .RequireAuthorization(policy => policy.RequireAssertion(context => HasScope(context.User, scope)))
+            .WithMetadata(new RequiredScope(scope));
+
+    private static bool HasScope(ClaimsPrincipal user, string scope) =>
+        user.FindAll("scope")
+            .Concat(user.FindAll("scp"))
+            .SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Contains(scope, StringComparer.Ordinal);
+}

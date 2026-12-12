@@ -1,0 +1,7 @@
+namespace [[ root_namespace ]].Application.Abstractions;
+
+/// <summary>Commits all changes of one use case in one transaction. Call once, at the end of a handler.</summary>
+public interface IUnitOfWork
+{
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+}

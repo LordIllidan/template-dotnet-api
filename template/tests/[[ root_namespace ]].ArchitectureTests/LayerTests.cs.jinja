@@ -1,0 +1,113 @@
+using ArchUnitNET.Fluent;
+using ArchUnitNET.xUnitV3;
+using static ArchUnitNET.Fluent.ArchRuleDefinition;
+
+namespace [[ root_namespace ]].ArchitectureTests;
+
+/// <summary>
+/// Dependency direction (ARCHITECTURE.md): Api -> Application -> Domain; Infrastructure -> Application.
+/// Project references already prevent the worst cases; these rules also cover frameworks and namespaces.
+/// </summary>
+public sealed class LayerTests
+{
+    private const string EfCore = "^Microsoft\\.EntityFrameworkCore";
+    private const string AspNetCore = "^Microsoft\\.AspNetCore";
+    private const string Npgsql = "^Npgsql";
+    private const string Http = "^System\\.Net\\.Http";
+
+    [Fact]
+    public void Domain_DependsOnNoOtherLayerAndNoFramework() =>
+        Types(true)
+            .That()
+            .ResideInNamespaceMatching($"^{Layers.Domain}")
+            .Should()
+            .NotDependOnAny(
+                Types(true)
+                    .That()
+                    .ResideInNamespaceMatching(
+                        $"^({Layers.Application}|{Layers.Infrastructure}|{Layers.Api})|{EfCore}|{AspNetCore}|{Npgsql}|{Http}"
+                    )
+            )
+            .Because("the domain is pure business logic: move I/O to Infrastructure behind a port")
+            .Check(Layers.Architecture);
+
+    [Fact]
+    public void Application_DependsOnlyOnDomain() =>
+        Types(true)
+            .That()
+            .ResideInNamespaceMatching($"^{Layers.Application}")
+            .Should()
+            .NotDependOnAny(
+                Types(true)
+                    .That()
+                    .ResideInNamespaceMatching(
+                        $"^({Layers.Infrastructure}|{Layers.Api})|{EfCore}|{AspNetCore}|{Npgsql}"
+                    )
+            )
+            .Because("use cases talk to the outside through ports (interfaces) implemented in Infrastructure")
+            .Check(Layers.Architecture);
+
+    [Fact]
+    public void Infrastructure_DoesNotDependOnApi() =>
+        Types(true)
+            .That()
+            .ResideInNamespaceMatching($"^{Layers.Infrastructure}")
+            .Should()
+            .NotDependOnAny(Types(true).That().ResideInNamespaceMatching($"^{Layers.Api}|{AspNetCore}"))
+            .Because("adapters must not know about HTTP; map in the Api layer")
+            .Check(Layers.Architecture);
+
+    [Fact]
+    public void ApiFeatures_UseHandlersNotInfrastructure() =>
+        Types(true)
+            .That()
+            .ResideInNamespaceMatching($"^{Layers.Api}\\.Features")
+            .Should()
+            .NotDependOnAny(
+                Types(true).That().ResideInNamespaceMatching($"^{Layers.Infrastructure}|{EfCore}|{Npgsql}")
+            )
+            .Because("endpoints call one Application handler; data access belongs to Infrastructure")
+            .Check(Layers.Architecture);
+
+    [Theory]
+    [InlineData(Layers.Application)]
+    [InlineData(Layers.Api)]
+    public void Features_DoNotDependOnOtherFeatures(string layer)
+    {
+        var prefix = $"{layer}.Features.";
+        var features = Layers
+            .Architecture.Types.Select(type => type.Namespace.FullName)
+            .Where(ns => ns.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(ns => ns[prefix.Length..].Split('.')[0])
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var feature in features)
+        {
+            var others = features
+                .Where(other => other != feature)
+                .Select(other => $"{prefix}{other}")
+                .ToList();
+            if (others.Count == 0)
+            {
+                continue;
+            }
+
+            IArchRule rule = Types()
+                .That()
+                .ResideInNamespaceMatching(
+                    $"^{prefix.Replace(".", "\\.", StringComparison.Ordinal)}{feature}(\\.|$)"
+                )
+                .Should()
+                .NotDependOnAny(
+                    Types()
+                        .That()
+                        .ResideInNamespaceMatching(
+                            $"^({string.Join('|', others).Replace(".", "\\.", StringComparison.Ordinal)})(\\.|$)"
+                        )
+                )
+                .Because("features are independent slices: share via Domain or an Application abstraction");
+            rule.Check(Layers.Architecture);
+        }
+    }
+}

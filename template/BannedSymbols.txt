@@ -1,0 +1,19 @@
+P:System.DateTime.Now;Use the injected TimeProvider (GetUtcNow) so time is testable.
+P:System.DateTime.UtcNow;Use the injected TimeProvider (GetUtcNow) so time is testable.
+P:System.DateTime.Today;Use the injected TimeProvider (GetUtcNow) so time is testable.
+P:System.DateTimeOffset.Now;Use the injected TimeProvider (GetUtcNow) so time is testable.
+P:System.DateTimeOffset.UtcNow;Use the injected TimeProvider (GetUtcNow) so time is testable.
+M:System.Guid.NewGuid;Use Guid.CreateVersion7() for ids (time-ordered, index friendly).
+M:System.Threading.Thread.Sleep(System.Int32);Never sleep: await the real operation, or use TimeProvider.Delay in code under test.
+M:System.Threading.Thread.Sleep(System.TimeSpan);Never sleep: await the real operation, or use TimeProvider.Delay in code under test.
+T:System.Console;Use ILogger<T> with [LoggerMessage] source-generated methods.
+M:System.Environment.GetEnvironmentVariable(System.String);Read configuration through IConfiguration / IOptions<T>.
+M:System.Net.Http.HttpClient.#ctor;Inject a typed client registered with AddHttpClient (IHttpClientFactory).
+M:System.Net.Http.HttpClient.#ctor(System.Net.Http.HttpMessageHandler);Inject a typed client registered with AddHttpClient (IHttpClientFactory).
+T:Newtonsoft.Json.JsonConvert;Use System.Text.Json.
+M:Microsoft.EntityFrameworkCore.RelationalQueryableExtensions.FromSqlRaw``1(Microsoft.EntityFrameworkCore.DbSet{``0},System.String,System.Object[]);SQL injection risk: use FromSql($"...") with interpolated parameters.
+M:Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRaw(Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade,System.String,System.Object[]);SQL injection risk: use ExecuteSql($"...") with interpolated parameters.
+M:Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade,System.String,System.Object[]);SQL injection risk: use ExecuteSqlAsync($"...") with interpolated parameters.
+M:Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade.EnsureCreated;Schema changes only via migrations (just db-migration-add / migration bundle in the pipeline).
+M:Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade.EnsureCreatedAsync(System.Threading.CancellationToken);Schema changes only via migrations (just db-migration-add / migration bundle in the pipeline).
+M:System.GC.Collect;Do not force garbage collection.

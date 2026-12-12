@@ -1,0 +1,33 @@
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
+
+namespace [[ root_namespace ]].Api.Hosting;
+
+/// <summary>Documents the scopes an operation requires (from <see cref="RequiredScope"/> endpoint metadata).</summary>
+internal sealed class ScopeOperationTransformer : IOpenApiOperationTransformer
+{
+    public Task TransformAsync(
+        OpenApiOperation operation,
+        OpenApiOperationTransformerContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var scopes = context
+            .Description.ActionDescriptor.EndpointMetadata.OfType<RequiredScope>()
+            .Select(required => required.Scope)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (scopes.Count > 0)
+        {
+            operation.Security =
+            [
+                new OpenApiSecurityRequirement
+                {
+                    [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = scopes,
+                },
+            ];
+        }
+
+        return Task.CompletedTask;
+    }
+}
