@@ -1,0 +1,295 @@
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+namespace [[ root_namespace ]].ArchitectureTests;
+
+/// <summary>
+/// Architecture of the tests themselves. Unit tests are fast, isolated and deterministic, mirror the
+/// production code they test, and every test asserts something. Tests that break these rules pass while
+/// checking nothing, or fail at random (docs/references/test-architecture.md).
+/// </summary>
+public sealed partial class TestArchitectureTests
+{
+    private const string UnitTests = Layers.Root + ".UnitTests";
+    private const string IntegrationTests = Layers.Root + ".IntegrationTests";
+
+    // Folders in the unit test project that hold test doubles, not tests.
+    private static readonly string[] SupportFolders = ["Fakes", "Support"];
+
+    private static readonly string[] AllowedUnitTestPackages =
+    [
+        "AwesomeAssertions",
+        "Microsoft.Extensions.TimeProvider.Testing",
+        "Microsoft.Testing.Extensions.CodeCoverage",
+        "xunit.v3.mtp-v2",
+    ];
+
+    [Fact]
+    public void UnitTestProject_ReferencesOnlyDomainApplicationAndTestLibraries()
+    {
+        var project = XDocument.Load(RepositoryFiles.PathOf("tests", UnitTests, $"{UnitTests}.csproj"));
+        var projects = project
+            .Descendants("ProjectReference")
+            .Select(reference => Path.GetFileNameWithoutExtension((string?)reference.Attribute("Include") ?? ""))
+            .Where(name => name != Layers.Application && name != Layers.Domain);
+        var packages = project
+            .Descendants("PackageReference")
+            .Select(reference => (string?)reference.Attribute("Include") ?? "")
+            .Where(name => !AllowedUnitTestPackages.Contains(name));
+
+        projects
+            .Concat(packages)
+            .Should()
+            .BeEmpty(
+                "unit tests run Domain and Application with in-memory fakes; databases, HTTP and mocking "
+                    + "frameworks belong to integration tests (a new test library needs a human decision)"
+            );
+    }
+
+    [Fact]
+    public void UnitTests_DoNotTouchIoOrOuterLayers()
+    {
+        Violations(UnitTestFiles(), IoPattern())
+            .Should()
+            .BeEmpty(
+                "unit tests have no I/O and do not reach Infrastructure or Api: use the fakes in Fakes/ "
+                    + "and test I/O in the integration tests"
+            );
+    }
+
+    [Fact]
+    public void UnitTests_AreDeterministic()
+    {
+        Violations(UnitTestFiles(), NonDeterministicPattern())
+            .Should()
+            .BeEmpty(
+                "unit tests must give the same result on every run: use FakeTimeProvider instead of the "
+                    + "clock or sleeping, and fixed values instead of unseeded Random"
+            );
+    }
+
+    [Fact]
+    public void UnitTestClasses_MirrorTheProductionTypeTheyTest()
+    {
+        var production = Layers
+            .OwnTypes(Layers.DomainAssembly)
+            .Concat(Layers.OwnTypes(Layers.ApplicationAssembly))
+            .Where(type => !type.IsNested)
+            .GroupBy(type => type.Name)
+            .ToDictionary(group => group.Key, group => group.Select(type => type.Namespace!.Split('.')[^1]));
+
+        var problems = new List<string>();
+        foreach (var file in UnitTestFiles())
+        {
+            var relative = Path.GetRelativePath(RepositoryFiles.PathOf("tests", UnitTests), file);
+            var folder = Path.GetDirectoryName(relative) ?? "";
+            var name = Path.GetFileNameWithoutExtension(file);
+            if (SupportFolders.Contains(folder))
+            {
+                continue;
+            }
+
+            if (!name.EndsWith("Tests", StringComparison.Ordinal))
+            {
+                problems.Add($"{relative}: not a *Tests class; test doubles go to {string.Join(" or ", SupportFolders)}/");
+                continue;
+            }
+
+            var tested = name[..^"Tests".Length];
+            if (!production.TryGetValue(tested, out var folders))
+            {
+                problems.Add($"{relative}: no production type '{tested}' in Domain or Application");
+            }
+            else if (!folders.Contains(folder))
+            {
+                problems.Add($"{relative}: '{tested}' lives in namespace *.{string.Join("/", folders)}, put the test in that folder");
+            }
+            else if (!File.ReadAllText(file).Contains($"namespace {UnitTests}.{folder};", StringComparison.Ordinal))
+            {
+                problems.Add($"{relative}: namespace must be {UnitTests}.{folder}");
+            }
+        }
+
+        problems
+            .Should()
+            .BeEmpty(
+                "one test class per production type: tests/*UnitTests/<Feature>/<Type>Tests.cs, so the "
+                    + "tests of a type are found by its name"
+            );
+    }
+
+    [Fact]
+    public void EveryTest_AssertsSomething()
+    {
+        var problems = TestMethods()
+            .Where(test => !AssertionPattern().IsMatch(test.Body))
+            .Select(test => $"{test.File}: {test.Name}")
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty("a test without an assertion passes whatever the code does (use .Should() or Assert)");
+    }
+
+    [Fact]
+    public void EveryTest_IsNamedSubject_Condition_Expectation()
+    {
+        var problems = TestMethods()
+            .Where(test => !TestNamePattern().IsMatch(test.Name))
+            .Select(test => $"{test.File}: {test.Name}")
+            .ToList();
+
+        problems
+            .Should()
+            .BeEmpty("test names say what is tested and what is expected, e.g. Handle_UnknownId_ReturnsNotFound");
+    }
+
+    [Fact]
+    public void NoTest_IsSkipped()
+    {
+        Violations(AllTestFiles(), SkipPattern())
+            .Should()
+            .BeEmpty("a skipped test checks nothing: fix it, or delete it with a human's approval");
+    }
+
+    [Fact]
+    public void IntegrationTests_UseTheRealDatabaseAndTheSharedApiFactory()
+    {
+        Violations(TestFiles(IntegrationTests), FakeInfrastructurePattern())
+            .Where(problem => !problem.Contains($"Support{Path.DirectorySeparatorChar}ApiFactory.cs", StringComparison.Ordinal))
+            .Should()
+            .BeEmpty(
+                "integration tests run the real app against PostgreSQL (Testcontainers) through "
+                    + "Support/ApiFactory; in-memory providers hide SQL and migration bugs"
+            );
+    }
+
+    private static IEnumerable<string> UnitTestFiles() => TestFiles(UnitTests);
+
+    private static IEnumerable<string> AllTestFiles() => TestFiles(UnitTests).Concat(TestFiles(IntegrationTests));
+
+    private static IEnumerable<string> TestFiles(string project) =>
+        RepositoryFiles.SourceFiles(Path.Combine("tests", project));
+
+    private static List<string> Violations(IEnumerable<string> files, Regex pattern) =>
+        files
+            .SelectMany(file =>
+                CodeOnly(File.ReadAllText(file))
+                    .Split('\n')
+                    .Select((line, index) => (line, number: index + 1))
+                    .Where(entry => pattern.IsMatch(entry.line))
+                    .Select(entry =>
+                        $"{Path.GetRelativePath(RepositoryFiles.Root, file)}:{entry.number}: {entry.line.Trim()}"
+                    )
+            )
+            .ToList();
+
+    private static IEnumerable<(string File, string Name, string Body)> TestMethods()
+    {
+        foreach (var file in AllTestFiles())
+        {
+            var code = CodeOnly(File.ReadAllText(file));
+            foreach (Match attribute in TestAttributePattern().Matches(code))
+            {
+                var signature = MethodNamePattern().Match(code, attribute.Index + attribute.Length);
+                if (!signature.Success)
+                {
+                    continue;
+                }
+
+                yield return (
+                    Path.GetRelativePath(RepositoryFiles.Root, file),
+                    signature.Groups["name"].Value,
+                    MethodBody(code, signature.Index + signature.Length)
+                );
+            }
+        }
+    }
+
+    /// <summary>Body after the parameter list: a { } block or an expression body up to its ';'.</summary>
+    private static string MethodBody(string code, int afterOpenParen)
+    {
+        var depth = 1;
+        var index = afterOpenParen;
+        while (index < code.Length && depth > 0)
+        {
+            depth += code[index] switch
+            {
+                '(' => 1,
+                ')' => -1,
+                _ => 0,
+            };
+            index++;
+        }
+
+        var start = index;
+        var open = code.IndexOfAny(['{', '='], start);
+        if (open < 0)
+        {
+            return "";
+        }
+
+        if (code[open] == '=')
+        {
+            var end = code.IndexOf(';', open);
+            return end < 0 ? code[open..] : code[open..end];
+        }
+
+        depth = 0;
+        for (index = open; index < code.Length; index++)
+        {
+            depth += code[index] switch
+            {
+                '{' => 1,
+                '}' => -1,
+                _ => 0,
+            };
+            if (depth == 0)
+            {
+                return code[open..(index + 1)];
+            }
+        }
+
+        return code[open..];
+    }
+
+    /// <summary>Source with comments and string contents blanked out (keeps line numbers).</summary>
+    private static string CodeOnly(string source) =>
+        StringOrCommentPattern()
+            .Replace(source, match => new string([.. match.Value.Select(c => c == '\n' ? '\n' : ' ')]));
+
+    [GeneratedRegex(
+        "\"\"\"[\\s\\S]*?\"\"\"|@\"(?:[^\"]|\"\")*\"|\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)+'|//[^\\n]*|/\\*[\\s\\S]*?\\*/"
+    )]
+    private static partial Regex StringOrCommentPattern();
+
+    [GeneratedRegex(@"\[(Fact|Theory)\b[^\]]*\]")]
+    private static partial Regex TestAttributePattern();
+
+    [GeneratedRegex(@"\G[\s\S]*?\b(?:Task|ValueTask|void)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*\(")]
+    private static partial Regex MethodNamePattern();
+
+    [GeneratedRegex(@"\.Should\w*\(|\bAssert\.\w+\(")]
+    private static partial Regex AssertionPattern();
+
+    [GeneratedRegex("^[A-Z][A-Za-z0-9]*(_[A-Z][A-Za-z0-9]*)+$")]
+    private static partial Regex TestNamePattern();
+
+    [GeneratedRegex(@"\bSkip\s*=|\bAssert\.Skip\w*\(|\bSkipWhen\b|\bSkipUnless\b")]
+    private static partial Regex SkipPattern();
+
+    [GeneratedRegex(
+        @"\busing\s+(Microsoft\.EntityFrameworkCore|Npgsql|Testcontainers|Microsoft\.AspNetCore|System\.Net|System\.IO)\b"
+            + @"|\busing\s+[[ root_namespace | replace('.', '\\.') ]]\.(Infrastructure|Api)\b"
+            + @"|\b(HttpClient|File|Directory|Environment)\.\w+|\bnew\s+HttpClient\b"
+    )]
+    private static partial Regex IoPattern();
+
+    [GeneratedRegex(
+        @"\b(DateTime|DateTimeOffset)\.(Now|UtcNow|Today)\b|\bTimeProvider\.System\b|\bThread\.Sleep\b|\bTask\.Delay\b|\bRandom\.Shared\b|\bnew\s+Random\s*\(\s*\)|\bStopwatch\b"
+    )]
+    private static partial Regex NonDeterministicPattern();
+
+    [GeneratedRegex(@"\bUseInMemoryDatabase\b|\bUseSqlite\b|\bnew\s+WebApplicationFactory\b|:\s*WebApplicationFactory<")]
+    private static partial Regex FakeInfrastructurePattern();
+}
