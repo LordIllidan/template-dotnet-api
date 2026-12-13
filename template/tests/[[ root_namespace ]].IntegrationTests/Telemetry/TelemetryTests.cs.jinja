@@ -18,8 +18,10 @@ public sealed class TelemetryTests(ApiFactory api)
         var response = await client.GetAsync("/api/example-items", TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
 
+        // Route template of the endpoint (a group route may carry a trailing slash).
         var server = await WaitForAsync(span =>
-            span.Kind == ActivityKind.Server && Equals(span.GetTagItem("http.route"), "/api/example-items")
+            span.Kind == ActivityKind.Server
+            && (span.GetTagItem("http.route") as string)?.TrimEnd('/') == "/api/example-items"
         );
         var spans = api.ExportedSpans.Snapshot();
         spans
@@ -44,6 +46,9 @@ public sealed class TelemetryTests(ApiFactory api)
             await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
         }
 
-        throw new InvalidOperationException("Expected span was not exported.");
+        var seen = api
+            .ExportedSpans.Snapshot()
+            .Select(span => $"{span.Kind} {span.Source.Name} '{span.DisplayName}' route={span.GetTagItem("http.route")}");
+        throw new InvalidOperationException($"Expected span was not exported. Exported: {string.Join("; ", seen)}");
     }
 }
