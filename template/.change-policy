@@ -1,0 +1,35 @@
+# Agent harness configuration (sourced by scripts/check-*.sh and .claude/hooks/*.sh).
+# Patterns are extended regular expressions (grep -E) on repo-relative paths / added lines.
+# Rules and rationale: docs/references/agent-harness.md. This file is gate configuration itself.
+
+# Paths whose changes trigger the Stop-hook gate.
+WATCH_PATHS="src tests"
+# Existing tests: agents must not edit or delete them (new test files are fine).
+TEST_PATTERN='^tests/[^/]*(UnitTests|IntegrationTests)/.*\.cs$'
+# Files and declarations counted for "the number of tests must not drop".
+TEST_COUNT_FILE_PATTERN='^tests/.*\.cs$'
+TEST_DECL_PATTERN='\[(Fact|Theory)'
+# Added lines that skip tests.
+SKIP_PATTERN='Skip[[:space:]]*=|SkipWhen|SkipUnless|Assert\.Skip'
+# Added lines that suppress rules.
+SUPPRESS_PATTERN='#pragma warning disable|SuppressMessage|ExcludeFromCodeCoverage|<NoWarn>|nosemgrep|\.severity[[:space:]]*=[[:space:]]*(none|silent|suggestion)'
+# Gate configuration: analyzers, banned APIs, build props, arch tests, hooks, CI, this policy.
+PROTECTED_PATTERN='^(\.editorconfig|tests/\.editorconfig|Directory\.Build\.props|Directory\.Packages\.props|BannedSymbols\.txt|global\.json|NuGet\.config|\.csharpierrc\.json|\.csharpierignore|\.config/|tests/[^/]*ArchitectureTests/|scripts/|lefthook\.yml|justfile|\.change-policy|renovate\.json|\.claude/|\.github/|\.opengrep/)'
+# Dependency manifests (new packages need a human: slopsquatting).
+DEPENDENCY_PATTERN='(Directory\.Packages\.props|\.csproj|packages\.lock\.json|dotnet-tools\.json)$'
+# Not counted for the change size.
+SIZE_EXCLUDE_PATTERN='packages\.lock\.json|docs/api/openapi\.json|.*/Migrations/.*|\.md'
+MAX_CHANGED_LINES=800
+# Added lines in these paths are not checked for skips/suppressions (docs, the policy itself).
+POLICY_EXCLUDE_PATTERN='[^:]*\.md:|\.change-policy:|scripts/check-[^:]*:|\.claude/|src/[^:]*/Migrations/'
+# Test-first (red on the base code) and flakiness checks run on these test files.
+TEST_FIRST_PATTERN='^tests/[^/]*(UnitTests|IntegrationTests)/.*Tests\.cs$'
+# Non-test files added with tests that must exist when running them against the base code.
+TEST_SUPPORT_PATTERN='^tests/[^/]*(UnitTests|IntegrationTests)/(Fakes|Support)/'
+# Command run in the base worktree before `just test-files`.
+TEST_SETUP='dotnet tool restore >/dev/null'
+FLAKY_RUNS=5
+# Local agent loop: fix attempts before escalating to a human.
+MAX_FIX_ATTEMPTS=3
+# Lines passed back to the agent from a failed gate.
+ERROR_PATTERN='error|Error|FAIL|fail|Expected|expected|niepowodzeniem|violation|BLOCKED'
