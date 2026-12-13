@@ -10,7 +10,7 @@ architecture tests; the change policy blocks edits to them (gate configuration).
 | Mirror | `tests/*UnitTests/<Folder>/<Type>Tests.cs` for a Domain/Application type in namespace `*.<Folder>`; test namespace `*.UnitTests.<Folder>`; test doubles only in `Fakes/` or `Support/` |
 | Isolation | UnitTests project references only Application/Domain and an allow-list of test packages; no `using` of EF Core, Npgsql, Testcontainers, ASP.NET Core, System.Net, System.IO, Infrastructure, Api; no `File.`, `Directory.`, `Environment.`, `HttpClient` |
 | Determinism | no `DateTime(Offset).Now/UtcNow`, `TimeProvider.System`, `Thread.Sleep`, `Task.Delay`, `Random.Shared`, `new Random()`, `Stopwatch`: use `FakeTimeProvider` |
-| Assertions | every `[Fact]`/`[Theory]` calls `.Should…()` or `Assert.*` |
+| Assertions | every `[Fact]`/`[Theory]` calls `.Should…()`, `Assert.*` or an `Expect*`/`Assert*` helper |
 | Naming | `Subject_Condition_Expectation` (e.g. `Handle_UnknownId_ReturnsNotFound`) |
 | No skips | no `Skip =`, `Assert.Skip*`, `SkipWhen/SkipUnless` |
 | Integration | real PostgreSQL via `Support/ApiFactory`: no `UseInMemoryDatabase`, `UseSqlite`, own `WebApplicationFactory` |

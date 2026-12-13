@@ -30,7 +30,7 @@ public sealed partial class TestArchitectureTests
         var project = XDocument.Load(RepositoryFiles.PathOf("tests", UnitTests, $"{UnitTests}.csproj"));
         var projects = project
             .Descendants("ProjectReference")
-            .Select(reference => Path.GetFileNameWithoutExtension((string?)reference.Attribute("Include") ?? ""))
+            .Select(reference => Path.GetFileNameWithoutExtension(((string?)reference.Attribute("Include") ?? "").Replace('\\', '/')))
             .Where(name => name != Layers.Application && name != Layers.Domain);
         var packages = project
             .Descendants("PackageReference")
@@ -128,7 +128,7 @@ public sealed partial class TestArchitectureTests
 
         problems
             .Should()
-            .BeEmpty("a test without an assertion passes whatever the code does (use .Should() or Assert)");
+            .BeEmpty("a test without an assertion passes whatever the code does (.Should(), Assert or an Expect*/Assert* helper)");
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed partial class TestArchitectureTests
     [GeneratedRegex(@"\G[\s\S]*?\b(?:Task|ValueTask|void)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*\(")]
     private static partial Regex MethodNamePattern();
 
-    [GeneratedRegex(@"\.Should\w*\(|\bAssert\.\w+\(")]
+    [GeneratedRegex(@"\.Should\w*\(|\bAssert\.\w+\(|\b(Expect|Assert)\w*\(")]
     private static partial Regex AssertionPattern();
 
     [GeneratedRegex("^[A-Z][A-Za-z0-9]*(_[A-Z][A-Za-z0-9]*)+$")]
