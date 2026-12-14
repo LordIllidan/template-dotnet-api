@@ -15,6 +15,9 @@ API reference (development): `http://localhost:[[ http_port ]]/scalar`. Contract
 
 After the first `just setup`, commit the generated `packages.lock.json` files: CI restores in locked mode.
 
+After the first push, a repo admin runs `just protect` once: GitHub then blocks merges with red checks
+and pushes to main (docs/references/quality-gates.md, Enforcement).
+
 ## Quality
 
 `just check` runs what CI runs. See `AGENTS.md` and `docs/references/quality-gates.md`.
